@@ -18,18 +18,106 @@
 
 #include <stdint.h>
 
-#if !defined(__SOFT_FP__) && defined(__ARM_FP)
-  #warning "FPU is not initialized, but the project is compiling for an FPU. Please initialize the FPU before use."
-#endif
+
+//define 2 states: CLOSED, OPEN, OPEN FULL?
+
+//GPIO CONFIG
+//TIMER CONFIG
+
+
+
+void FullyOpenLid();
+void PartOpenLid();
+void CloseLid();
+void IsTrashFull();
+//use other source file?
+
+uint8_t SWIPE_TIMER_STARTED = 0;
+uint8_t AUTO_CLOSE_TIMER_STARTED = 0;
+
+typedef enum{
+	LID_CLOSED = 0, LID_PART_OPEN = 1, LID_FULL_OPEN = 2
+}LID_STATE;
+//not sure if 2 states are needed for open?
+
+
+/*
+SENSOR 1 (left) IRQ:
+	if(LID_STATE == LID_CLOSED)
+	{
+		-wait 50 ms to confirm SENSOR sensed
+		-enable SENSOR 2 IRQ
+		-start TIMER for 500 ms
+		-set global flag for SWIPE_TIMER_STARTED = 1
+	}
+*/
+
+/*
+SENSOR 2 (right) IRQ:
+
+	-if(SWIPE_TIMER_STARTED)
+	{
+		-wait 50 ms to confirm SENSOR sensed
+		-SWIPE_TIMER_STARTED = 0
+		-disable TIMER Interrupt
+		-send signal to motor to open LID partially => PartOpenLid() => LID_STATE = OPEN
+		-start TIMER for automatic closing with lets say 20 sec value
+		-AUTO_CLOSE_TIMER_STARTED = 1
+		-enable TIMER Interrupt
+	}
+
+*/
+
+/*
+TIMER1 IRQ:
+
+	-if(SWIPE_TIMER_STARTED)
+	{
+		//time passed so no opening
+		-disable SENSOR 2 IRQ
+		-SWIPE_TIMER_STARTED = 0
+
+		-start TIMER for automatic closing with lets say 20 sec value
+		-enable TIMER Interrupt
+	}else if(AUTO_CLOSE_TIMER_STARTED)
+	{
+		-AUTO_CLOSE_TIMER_STARTED = 0
+		-send signal to motor to close LID => CloseLid() => LID_STATE = CLOSED
+		-tell UltrasonicSensor to verify if FULL (only  measure when lid closed) => IsTrashFull()
+	}
+
+*/
+
+/*
+void IsTrashFull()
+{
+
+	distance = measureDistance();
+
+	if(distance <= THRESHHOLD)
+	{
+		FullyOpenLid();
+	}
+}
+
+*/
+
+//should choose according priorities to the IRQs
 
 int main(void)
 {
 
 
 	//use Timers for swipe logic and PWM
-	//GPIO EXTERNAL IT FOR
-    /* Loop forever */
-	while(1){
+	//GPIO EXTERNAL IT FOR IR SENSORS
 
+	while(1)
+	{
+		if(STATE == CLOSED){
+
+		}
+		else if(STATE == OPEN){
+
+		}
 	}
 }
