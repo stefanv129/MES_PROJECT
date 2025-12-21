@@ -18,106 +18,296 @@
 
 #include <stdint.h>
 
-
-//define 2 states: CLOSED, OPEN, OPEN FULL?
-
-//GPIO CONFIG
-//TIMER CONFIG
-
-
-
-void FullyOpenLid();
-void PartOpenLid();
-void CloseLid();
-void IsTrashFull();
-//use other source file?
-
-uint8_t SWIPE_TIMER_STARTED = 0;
-uint8_t AUTO_CLOSE_TIMER_STARTED = 0;
-
-typedef enum{
-	LID_CLOSED = 0, LID_PART_OPEN = 1, LID_FULL_OPEN = 2
-}LID_STATE;
-//not sure if 2 states are needed for open?
-
+#include "stm32f401xe.h"
+#include "stm32f4xx.h"
+#include "gpio.h"
+#include "uart.h"
+#include "timer.h"
+#include "stepper.h"
 
 /*
-SENSOR 1 (left) IRQ:
-	if(LID_STATE == LID_CLOSED)
-	{
-		-wait 50 ms to confirm SENSOR sensed
-		-enable SENSOR 2 IRQ
-		-start TIMER for 500 ms
-		-set global flag for SWIPE_TIMER_STARTED = 1
-	}
-*/
+FUNCTIONS FOR PERIPHERAL CONFIGURATION
+ */
+static void Clock_Config(void);
+static void GPIO_Config(void);
+static void UART_Config(void);
+static void GP_TIMER_Config(void);
+static void AD_TIMER_Config(void);
+static void INTERRUPT_Config(void);
 
-/*
-SENSOR 2 (right) IRQ:
+typedef enum {
+	STATE_IDLE,
+	STATE_OPENING,
+	STATE_WAITING,
+	STATE_CLOSING
+} BinState_t;
 
-	-if(SWIPE_TIMER_STARTED)
-	{
-		-wait 50 ms to confirm SENSOR sensed
-		-SWIPE_TIMER_STARTED = 0
-		-disable TIMER Interrupt
-		-send signal to motor to open LID partially => PartOpenLid() => LID_STATE = OPEN
-		-start TIMER for automatic closing with lets say 20 sec value
-		-AUTO_CLOSE_TIMER_STARTED = 1
-		-enable TIMER Interrupt
-	}
+volatile BinState_t current_state = STATE_IDLE;
 
-*/
-
-/*
-TIMER1 IRQ:
-
-	-if(SWIPE_TIMER_STARTED)
-	{
-		//time passed so no opening
-		-disable SENSOR 2 IRQ
-		-SWIPE_TIMER_STARTED = 0
-
-		-start TIMER for automatic closing with lets say 20 sec value
-		-enable TIMER Interrupt
-	}else if(AUTO_CLOSE_TIMER_STARTED)
-	{
-		-AUTO_CLOSE_TIMER_STARTED = 0
-		-send signal to motor to close LID => CloseLid() => LID_STATE = CLOSED
-		-tell UltrasonicSensor to verify if FULL (only  measure when lid closed) => IsTrashFull()
-	}
-
-*/
-
-/*
-void IsTrashFull()
-{
-
-	distance = measureDistance();
-
-	if(distance <= THRESHHOLD)
-	{
-		FullyOpenLid();
-	}
-}
-
-*/
-
-//should choose according priorities to the IRQs
 
 int main(void)
 {
-
-
-	//use Timers for swipe logic and PWM
-	//GPIO EXTERNAL IT FOR IR SENSORS
-
+	Clock_Config();
+	GPIO_Config();
+	GP_TIMER_Config();
+	AD_TIMER_Config();
+	//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+	INTERRUPT_Config();
 	while(1)
 	{
-		if(STATE == CLOSED){
-
-		}
-		else if(STATE == OPEN){
-
-		}
+		//	if(!GPIO_Read_Pin(GPIOA, GPIO_PIN_4)){
+		//			GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_ENABLE);
+		//	}
+		//
+		//	if(GPIO_Read_Pin(GPIOA, GPIO_PIN_4)){
+		//			GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_DISABLE);
+		//	}
+		//ultrasonic sensor scans if can is full periodically
+		//if its full, disable GPIO Interrupt and trigger ISR to open the lid fully
 	}
 }
+
+
+
+
+static void UART_Config(void){
+
+	//BAUD RATE CONFIG ETC.
+
+}
+
+
+
+
+static void Clock_Config(void)
+{
+
+	RCC->CR |= RCC_CR_HSION;
+
+	while (!(RCC->CR & RCC_CR_HSIRDY));
+
+	RCC->CFGR &= ~RCC_CFGR_SW_Msk;
+	RCC->CFGR |= RCC_CFGR_SW_HSI;
+
+	while ((RCC->CFGR & RCC_CFGR_SWS_Msk) != RCC_CFGR_SWS_HSI);
+
+
+	RCC->CFGR &= ~(RCC_CFGR_HPRE_Msk | RCC_CFGR_PPRE1_Msk | RCC_CFGR_PPRE2_Msk);
+
+	RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
+	(void)GPIOA->MODER;
+
+	RCC->APB1ENR |= (RCC_APB1ENR_TIM3EN | RCC_APB1ENR_USART2EN);
+
+	RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
+
+
+}
+
+static void GPIO_Config(void){
+
+
+	//GPIO for IR sensor
+	GPIO_Config_Type IR_SENSOR_Pin_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_4,
+			.GPIO_Mode = GPIO_MODE_INPUT,
+			.GPIO_IT_Trigger = GPIO_IT_TRIGGER_FT,
+			//.GPIO_Output_Type = GPIO_OTYPE_PP,
+			//.GPIO_Output_Speed = GPIO_OSPEED_LOW,
+			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+			.GPIO_AF = 0
+	};
+	GPIO_Init(GPIOA, &IR_SENSOR_Pin_Config);
+
+
+	//GPIO for UART Rx
+	//PA2 Config
+	GPIO_Config_Type UART_RX_Pin_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_3,
+			.GPIO_Mode = GPIO_MODE_AF,
+			.GPIO_Output_Type = GPIO_OTYPE_PP,
+			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+			.GPIO_AF = GPIO_AF7
+	};
+	GPIO_Init(GPIOA, &UART_RX_Pin_Config);
+
+	//GPIO for DRV8825 STP
+	GPIO_Config_Type Driver_STP_Pin_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_6,
+			.GPIO_Mode = GPIO_MODE_AF,
+			.GPIO_Output_Type = GPIO_OTYPE_PP,
+			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+			.GPIO_AF = GPIO_AF2 //FOR TIMER
+	};
+	GPIO_Init(GPIOA, &Driver_STP_Pin_Config);
+
+	//GPIO for DRV8825 DIR
+	//	GPIO_Config_Type Driver_DIR_Pin_Config = {
+	//			.GPIO_Pin_Number = GPIO_PIN_5,
+	//			.GPIO_Mode = GPIO_MODE_OUTPUT,
+	//			.GPIO_Output_Type = GPIO_OTYPE_PP,
+	//			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+	//			.GPIO_PUPDR = GPIO_PUPDR_NONE
+	//			//.GPIO_AF = 0
+	//	};
+	//	GPIO_Init(GPIOA, &Driver_DIR_Pin_Config);
+
+	//GPIO for DRV8825 DIR
+	GPIO_Config_Type Driver_EN_Pin_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_7,
+			.GPIO_Mode = GPIO_MODE_OUTPUT,
+			.GPIO_Output_Type = GPIO_OTYPE_PP,
+			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+			.GPIO_PUPDR = GPIO_PUPDR_NONE
+			//.GPIO_AF = 0
+	};
+	GPIO_Init(GPIOA, &Driver_EN_Pin_Config);
+
+
+	// GPIO for Onboard Green LED (LD2)
+	GPIO_Config_Type Onboard_LED_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_5,       // PA5
+			.GPIO_Mode = GPIO_MODE_OUTPUT,       // Output Mode
+			.GPIO_Output_Type = GPIO_OTYPE_PP,   // Push-Pull
+			.GPIO_Output_Speed = GPIO_OSPEED_LOW,// Low speed is fine for blinking
+			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+			.GPIO_AF = 0 // Not using Alternate Function
+	};
+	GPIO_Init(GPIOA, &Onboard_LED_Config);
+
+}
+
+static void GP_TIMER_Config(void){
+
+
+	//RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
+
+	GP_TIM_Handle_Config_Type TIM3_Handle_Config ={0};
+	TIM3_Handle_Config.Instance = TIM3;
+
+	TIM3_Handle_Config.BaseConfig.Prescaler = 15; //=>1Mhz
+	TIM3_Handle_Config.BaseConfig.Period = 999; // => 1Khz
+
+	TIM3_Handle_Config.BaseConfig.CounterMode = TIM_CR1_UP_MODE;
+	TIM3_Handle_Config.BaseConfig.ClockDivision = TIM_CR1_DIV1;
+	TIM3_Handle_Config.BaseConfig.AutoReloadPreload = TIM_CR1_ARPE;
+
+
+	TIM3_Handle_Config.OCConfig.Channel = TIM_CHANNEL_1;
+	TIM3_Handle_Config.OCConfig.OCMode = TIM_OCMODE_PWM1;
+	TIM3_Handle_Config.OCConfig.Pulse = DUTY_CYCLE_50;
+	TIM3_Handle_Config.OCConfig.OCPolarity = TIM_CCER_POLARITY_HIGH;
+
+	// Call the initializer function we designed
+	GP_TIM_Init(&TIM3_Handle_Config);
+
+	// --- Start the PWM output ---
+	// This function will set the CC1E bit in CCER and CEN bit in CR1
+	GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
+}
+
+static void AD_TIMER_Config(void){
+	AD_TIM_Handle_Config_Type TIM1_Handle_Config={0};
+	TIM1_Handle_Config.Instance = TIM1;
+	// 16 MHz / (15999 + 1) = 1000 Hz
+	TIM1_Handle_Config.Config.Prescaler = 15999;
+	TIM1_Handle_Config.Config.CounterDirection = TIM_DIR_DOWN;
+	TIM1_Handle_Config.Config.OnePulseMode = TIM_OPM_ENABLE;
+	TIM1_Handle_Config.Config.UpdateRequestSrc = TIM_URS_ONLY_OVERFLOW;
+	TIM1_Handle_Config.Config.UpdateInterrupt = TIM_INTERRUPT_ENABLE;
+
+	AD_TIM_Init(&TIM1_Handle_Config);
+}
+
+
+static void INTERRUPT_Config(void){
+	/*
+	 * Non reusable user function. Used to only configure interrupts / disable them.
+	 */
+
+	//PA4 GPIO
+	EXTI->PR = (1 << 4);
+	NVIC_EnableIRQ(EXTI4_IRQn);
+	NVIC_SetPriority(EXTI4_IRQn, 0);
+
+
+	//TIM1
+	//PR NEEDED EHRE OR SOMETHING?
+	TIM1->SR &= ~TIM_SR_UIF;
+	NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 0); // High priority
+	NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
+
+
+
+}
+
+void TIM1_UP_TIM10_IRQHandler(void)
+{
+
+	if (TIM1->SR & TIM_SR_UIF) {
+
+		//CLEAR the interrupt flag (Critical!)
+		TIM1->SR &= ~TIM_SR_UIF;
+
+		//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+
+		//STOP TIM3 (Disable Counter)
+		TIM3->CR1 &= ~TIM_CR1_CEN;
+		TIM3->CCER &= ~TIM_CCER_CC1E;
+
+		// (Optional) Reset TIM3 Counter
+		TIM3->CNT = 0;
+
+
+
+		if(current_state == STATE_OPENING)
+		{
+			//keep IR interrupt disabled
+			//start timer again and close the lid after it runs out
+			current_state = STATE_CLOSING;
+			GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+			Stepper_Move(degrees_to_steps(3000), CLOSING_DIR);//this will trigger timer IRQ again
+		}
+		else if(current_state == STATE_CLOSING)
+		{
+			GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+			current_state = STATE_IDLE;
+			EXTI->IMR |= (1 << 4);//REENABLE IR INTERRUPT?
+		}
+
+	}
+}
+
+void EXTI4_IRQHandler(void) {
+	if (EXTI->PR & (1 << 4)) {
+
+		EXTI->IMR &= ~(1 << 4);
+		EXTI->PR = (1 << 4);
+
+		//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+		//AD_TIM_Start_Timer(TIM1, 5000);
+		current_state = STATE_OPENING;
+		Stepper_Move(degrees_to_steps(3000), OPENING_DIR); //this starts timer
+	}
+}
+
+//void Stepper_Move(uint32_t steps, uint8_t direction)
+//{
+//
+//    if (direction) {
+//        GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_ENABLE);
+//    } else {
+//    	GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_DISABLE);
+//    }
+//
+//    TIM3->CNT = 0;
+//
+//    GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
+//    AD_TIM_Start_Timer(TIM1, steps);
+//
+//    //BOTH TIMERRS TICK AT 1KHZ
+//}
+
+
