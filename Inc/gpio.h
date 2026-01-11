@@ -22,6 +22,9 @@
 #define GPIO_PIN_5  (5U)
 #define GPIO_PIN_6  (6U)
 #define GPIO_PIN_7  (7U)
+#define GPIO_PIN_8  (8U)
+#define GPIO_PIN_9  (9U)
+#define GPIO_PIN_10  (10U)
 
 
 #define GPIO_MODE_INPUT			(0U)

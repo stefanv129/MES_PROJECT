@@ -34,49 +34,45 @@ static void UART_Config(void);
 static void GP_TIMER_Config(void);
 static void AD_TIMER_Config(void);
 static void INTERRUPT_Config(void);
+static void Open_Lid(void);
+static void Close_Lid(void);
+static void Check_If_Full(void);
 
 typedef enum {
-	STATE_IDLE,
-	STATE_OPENING,
+	STATE_OPEN,
+	STATE_CLOSED,
 	STATE_WAITING,
-	STATE_CLOSING
+	STATE_FULL,
 } BinState_t;
 
-volatile BinState_t current_state = STATE_IDLE;
+static volatile BinState_t current_state = STATE_CLOSED;
+
+const uint16_t THRESHHOLD_DISTANCE = 50; //50MM?
+
+UART_Handle_Config_Type UART1_RX_Handle ={0};
 
 
 int main(void)
 {
 	Clock_Config();
 	GPIO_Config();
+	UART_Config();
 	GP_TIMER_Config();
 	AD_TIMER_Config();
-	//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+	GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
 	INTERRUPT_Config();
+
+	//GPIO_Write_Pin(GPIOA, GPIO_PIN_6, GPIO_STATE_ENABLE);
 	while(1)
 	{
-		//	if(!GPIO_Read_Pin(GPIOA, GPIO_PIN_4)){
-		//			GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_ENABLE);
-		//	}
-		//
-		//	if(GPIO_Read_Pin(GPIOA, GPIO_PIN_4)){
-		//			GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_DISABLE);
-		//	}
-		//ultrasonic sensor scans if can is full periodically
-		//if its full, disable GPIO Interrupt and trigger ISR to open the lid fully
+
+		if(current_state == STATE_CLOSED)
+		{
+			Check_If_Full();
+		}
+
 	}
 }
-
-
-
-
-static void UART_Config(void){
-
-	//BAUD RATE CONFIG ETC.
-
-}
-
-
 
 
 static void Clock_Config(void)
@@ -97,16 +93,16 @@ static void Clock_Config(void)
 	RCC->AHB1ENR |= RCC_AHB1ENR_GPIOAEN;
 	(void)GPIOA->MODER;
 
-	RCC->APB1ENR |= (RCC_APB1ENR_TIM3EN | RCC_APB1ENR_USART2EN);
+	RCC->APB1ENR |= RCC_APB1ENR_TIM3EN ;
 
-	RCC->APB2ENR |= RCC_APB2ENR_TIM1EN;
+	RCC->APB2ENR |= (RCC_APB2ENR_TIM1EN | RCC_APB2ENR_USART1EN);
 
 
 }
 
 static void GPIO_Config(void){
 
-
+	// --- Infrared Sensor GPIOs ---
 	//GPIO for IR sensor
 	GPIO_Config_Type IR_SENSOR_Pin_Config = {
 			.GPIO_Pin_Number = GPIO_PIN_4,
@@ -119,19 +115,35 @@ static void GPIO_Config(void){
 	};
 	GPIO_Init(GPIOA, &IR_SENSOR_Pin_Config);
 
-
+	// --- TOE-SR05/USART GPIOs ---
 	//GPIO for UART Rx
-	//PA2 Config
+	//PA10 Config
 	GPIO_Config_Type UART_RX_Pin_Config = {
-			.GPIO_Pin_Number = GPIO_PIN_3,
+			.GPIO_Pin_Number = GPIO_PIN_10,
 			.GPIO_Mode = GPIO_MODE_AF,
 			.GPIO_Output_Type = GPIO_OTYPE_PP,
 			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
 			.GPIO_PUPDR = GPIO_PUPDR_NONE,
 			.GPIO_AF = GPIO_AF7
 	};
-	GPIO_Init(GPIOA, &UART_RX_Pin_Config);
+	//GPIO for US ENABLE
+	//PA2 Config
+//	GPIO_Config_Type US_SENSOR_EN_Pin_Config = {
+//			.GPIO_Pin_Number = GPIO_PIN_2,
+//			.GPIO_Mode = GPIO_MODE_OUTPUT,
+//			.GPIO_Output_Type = GPIO_OTYPE_PP,
+//			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+//			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+//	};
+	//not actually necessary, can just ground it
 
+
+	GPIO_Init(GPIOA, &UART_RX_Pin_Config);
+	//GPIO_Init(GPIOA, &US_SENSOR_EN_Pin_Config);
+	//GPIO_Write_Pin(GPIOA, GPIO_PIN_2, GPIO_STATE_DISABLE);
+
+
+	// --- DRV8825 GPIOs ---
 	//GPIO for DRV8825 STP
 	GPIO_Config_Type Driver_STP_Pin_Config = {
 			.GPIO_Pin_Number = GPIO_PIN_6,
@@ -141,20 +153,16 @@ static void GPIO_Config(void){
 			.GPIO_PUPDR = GPIO_PUPDR_NONE,
 			.GPIO_AF = GPIO_AF2 //FOR TIMER
 	};
-	GPIO_Init(GPIOA, &Driver_STP_Pin_Config);
-
-	//GPIO for DRV8825 DIR
-	//	GPIO_Config_Type Driver_DIR_Pin_Config = {
-	//			.GPIO_Pin_Number = GPIO_PIN_5,
-	//			.GPIO_Mode = GPIO_MODE_OUTPUT,
-	//			.GPIO_Output_Type = GPIO_OTYPE_PP,
-	//			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
-	//			.GPIO_PUPDR = GPIO_PUPDR_NONE
-	//			//.GPIO_AF = 0
-	//	};
-	//	GPIO_Init(GPIOA, &Driver_DIR_Pin_Config);
-
-	//GPIO for DRV8825 DIR
+	//GPIO for DRV8825 DIR (also triggers led lol)
+	GPIO_Config_Type Driver_DIR_Pin_Config = {
+			.GPIO_Pin_Number = GPIO_PIN_5,
+			.GPIO_Mode = GPIO_MODE_OUTPUT,
+			.GPIO_Output_Type = GPIO_OTYPE_PP,
+			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+			.GPIO_PUPDR = GPIO_PUPDR_NONE
+			//.GPIO_AF = 0
+	};
+	//GPIO for DRV8825 EN
 	GPIO_Config_Type Driver_EN_Pin_Config = {
 			.GPIO_Pin_Number = GPIO_PIN_7,
 			.GPIO_Mode = GPIO_MODE_OUTPUT,
@@ -163,20 +171,23 @@ static void GPIO_Config(void){
 			.GPIO_PUPDR = GPIO_PUPDR_NONE
 			//.GPIO_AF = 0
 	};
+	GPIO_Init(GPIOA, &Driver_STP_Pin_Config);
+	GPIO_Init(GPIOA, &Driver_DIR_Pin_Config);
 	GPIO_Init(GPIOA, &Driver_EN_Pin_Config);
+}
 
+static void UART_Config(void){
 
-	// GPIO for Onboard Green LED (LD2)
-	GPIO_Config_Type Onboard_LED_Config = {
-			.GPIO_Pin_Number = GPIO_PIN_5,       // PA5
-			.GPIO_Mode = GPIO_MODE_OUTPUT,       // Output Mode
-			.GPIO_Output_Type = GPIO_OTYPE_PP,   // Push-Pull
-			.GPIO_Output_Speed = GPIO_OSPEED_LOW,// Low speed is fine for blinking
-			.GPIO_PUPDR = GPIO_PUPDR_NONE,
-			.GPIO_AF = 0 // Not using Alternate Function
-	};
-	GPIO_Init(GPIOA, &Onboard_LED_Config);
+	UART1_RX_Handle.Instance = USART1;
 
+	UART1_RX_Handle.BaseConfig.TransmissionMode = USART_RX_MODE;
+	UART1_RX_Handle.BaseConfig.BaudRate = USART_BAUD_RATE_9600;
+	UART1_RX_Handle.BaseConfig.Interrupts = USART_IT_NONE;
+	UART1_RX_Handle.BaseConfig.StopBitNr = USART_STOP_BITS_1;
+	UART1_RX_Handle.BaseConfig.WordLength = USART_WORD_8B;
+	UART1_RX_Handle.BaseConfig.ParityBits = USART_PARITY_BITS_0;
+
+	UART_Init(&UART1_RX_Handle);
 }
 
 static void GP_TIMER_Config(void){
@@ -205,7 +216,7 @@ static void GP_TIMER_Config(void){
 
 	// --- Start the PWM output ---
 	// This function will set the CC1E bit in CCER and CEN bit in CR1
-	GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
+	//GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
 }
 
 static void AD_TIMER_Config(void){
@@ -220,7 +231,6 @@ static void AD_TIMER_Config(void){
 
 	AD_TIM_Init(&TIM1_Handle_Config);
 }
-
 
 static void INTERRUPT_Config(void){
 	/*
@@ -245,35 +255,41 @@ static void INTERRUPT_Config(void){
 
 void TIM1_UP_TIM10_IRQHandler(void)
 {
+	uint32_t wait_time = 6000;//20sec
 
-	if (TIM1->SR & TIM_SR_UIF) {
+	if (TIM1->SR & TIM_SR_UIF)
+	{
 
-		//CLEAR the interrupt flag (Critical!)
 		TIM1->SR &= ~TIM_SR_UIF;
-
-		//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-
-		//STOP TIM3 (Disable Counter)
-		TIM3->CR1 &= ~TIM_CR1_CEN;
+		TIM3->CR1 &= ~TIM_CR1_CEN; //THIS STOPS pwm?
 		TIM3->CCER &= ~TIM_CCER_CC1E;
-
-		// (Optional) Reset TIM3 Counter
 		TIM3->CNT = 0;
 
+		//PWM IS STOPPED
+		//COULD STOP MOTOR VIA EN PIN TOO
 
-
-		if(current_state == STATE_OPENING)
+		if(current_state == STATE_OPEN)
 		{
-			//keep IR interrupt disabled
-			//start timer again and close the lid after it runs out
-			current_state = STATE_CLOSING;
-			GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-			Stepper_Move(degrees_to_steps(3000), CLOSING_DIR);//this will trigger timer IRQ again
+			//LID OPENED VIA IR SENSOR
+			//NOW KEEP OPEN FOR WAIT TIME
+			current_state = STATE_WAITING;
+			AD_TIM_Start_Timer(TIM1, wait_time);
+			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
 		}
-		else if(current_state == STATE_CLOSING)
+		else if(current_state == STATE_WAITING)
 		{
-			GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-			current_state = STATE_IDLE;
+			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+			//WAIT TIME IS OVER => CLOSE LID
+			Close_Lid();
+			//current_state = STATE_CLOSED;
+			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
+			//Stepper_Move(degrees_to_steps(45), CLOSING_DIR);
+			//this will trigger timer IRQ again
+		}
+		else if(current_state == STATE_CLOSED)
+		{
+			//LID IS NOW CLOSED
+			//DONT START TIMER AGAIN JUST REENABLE THE IR SENSOR
 			EXTI->IMR |= (1 << 4);//REENABLE IR INTERRUPT?
 		}
 
@@ -283,31 +299,48 @@ void TIM1_UP_TIM10_IRQHandler(void)
 void EXTI4_IRQHandler(void) {
 	if (EXTI->PR & (1 << 4)) {
 
-		EXTI->IMR &= ~(1 << 4);
+		EXTI->IMR &= ~(1 << 4); //DISABLE IR INTERRUPT?
 		EXTI->PR = (1 << 4);
 
-		//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-		//AD_TIM_Start_Timer(TIM1, 5000);
-		current_state = STATE_OPENING;
-		Stepper_Move(degrees_to_steps(3000), OPENING_DIR); //this starts timer
+		if(current_state == STATE_CLOSED)
+		{
+			Open_Lid();
+		}
+		else if(current_state == STATE_FULL)
+		{
+			Close_Lid(); //=> state closed in TIMER IRQ
+		}
+		else if(current_state == STATE_OPEN)
+		{
+			//SHOULDNT HAPPEN BECAUSE IRQ IS DISABLED AFTER OPENING
+			//I HOPE
+		}
 	}
 }
 
-//void Stepper_Move(uint32_t steps, uint8_t direction)
-//{
-//
-//    if (direction) {
-//        GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_ENABLE);
-//    } else {
-//    	GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_DISABLE);
-//    }
-//
-//    TIM3->CNT = 0;
-//
-//    GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
-//    AD_TIM_Start_Timer(TIM1, steps);
-//
-//    //BOTH TIMERRS TICK AT 1KHZ
-//}
 
+static void Open_Lid(void){
+	current_state = STATE_OPEN;
+	Stepper_Move(degrees_to_steps(360), OPENING_DIR);
+}
 
+static void Close_Lid(void){
+	current_state = STATE_CLOSED;
+	Stepper_Move(degrees_to_steps(360), CLOSING_DIR);
+}
+
+static void Check_If_Full(void){
+	// Only read if a byte is actually waiting to avoid blocking main forever
+	if (UART1_RX_Handle.Instance->SR & USART_SR_RXNE)
+	{
+		uint16_t dist = UART_Read_Distance(UART1_RX_Handle.Instance);
+
+		// Check if distance is valid and below threshold
+		if (dist != 0xFFFF && dist <= THRESHHOLD_DISTANCE)
+		{
+			Open_Lid();
+			current_state = STATE_FULL;
+			//EXTI->IMR &= ~(1 << 4);
+		}
+	}
+}
