@@ -9,7 +9,8 @@
 
 
 
-void GPIO_Init(GPIO_TypeDef *GPIOx, GPIO_Config_Type *pGPIO_Config){
+void GPIO_Init(GPIO_TypeDef *GPIOx, GPIO_Config_Type *pGPIO_Config)
+{
 
 	uint8_t position = pGPIO_Config->GPIO_Pin_Number;
 
@@ -77,7 +78,8 @@ void GPIO_Init(GPIO_TypeDef *GPIOx, GPIO_Config_Type *pGPIO_Config){
 	}
 }
 
-void GPIO_Write_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber, uint8_t State){
+void GPIO_Write_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber, uint8_t State)
+{
 	if(State)
 	{
 		GPIOx->ODR |= (1 << PinNumber);
@@ -88,11 +90,13 @@ void GPIO_Write_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber, uint8_t State){
 	}
 }
 
-void GPIO_Toggle_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber){
+void GPIO_Toggle_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber)
+{
 	GPIOx->ODR ^= (1 << PinNumber);
 }
 
-uint8_t GPIO_Read_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber) {
+uint8_t GPIO_Read_Pin(GPIO_TypeDef *GPIOx, uint8_t PinNumber)
+{
     uint8_t bit_value;
 
     // Mask the IDR register with the pin position

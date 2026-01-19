@@ -21,10 +21,12 @@ uint32_t degrees_to_steps(uint32_t degrees) {
 
 void Stepper_Move(uint32_t steps, uint8_t direction)
 {
-
-    if (direction) {
+    if (direction)
+    {
         GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_ENABLE);
-    } else {
+    }
+    else
+    {
     	GPIO_Write_Pin(GPIOA, GPIO_PIN_5,GPIO_STATE_DISABLE);
     }
 
@@ -32,11 +34,5 @@ void Stepper_Move(uint32_t steps, uint8_t direction)
 
     GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
 
-    GPIO_Write_Pin(GPIOA, GPIO_PIN_6, GPIO_STATE_DISABLE);
-    //OR GND THE ENABLE PIN
-
-    AD_TIM_Start_Timer(TIM1, steps);//will need a stepts to time fucntion..
-    //pwm is 1 khz so its right
-
-    //BOTH TIMERRS TICK AT 1KHZ
+    AD_TIM_Start_Timer(TIM1, steps);
 }

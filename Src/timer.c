@@ -7,7 +7,8 @@
 
 #include "timer.h"
 
-void GP_TIM_Init(GP_TIM_Handle_Config_Type *pHandle){
+void GP_TIM_Init(GP_TIM_Handle_Config_Type *pHandle)
+{
 
 	TIM_TypeDef *TIMx = pHandle->Instance;
 
@@ -77,7 +78,6 @@ void AD_TIM_Start_Timer(TIM_TypeDef *TIMx, uint32_t duration_ms)
 {
 	TIMx->ARR = duration_ms;
 	TIMx->CNT = duration_ms;
-
 
 	TIMx->EGR |= TIM_EGR_UG;
 	TIMx->CR1 |= TIM_CR1_CEN;

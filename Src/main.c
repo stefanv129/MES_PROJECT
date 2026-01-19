@@ -25,6 +25,10 @@
 #include "timer.h"
 #include "stepper.h"
 
+
+#define DISABLE_IR_INTERRUPT()    (EXTI->IMR &= ~(1 << 4))
+#define ENABLE_IR_INTERRUPT()     (EXTI->IMR |=  (1 << 4))
+
 /*
 FUNCTIONS FOR PERIPHERAL CONFIGURATION
  */
@@ -62,13 +66,16 @@ int main(void)
 	GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
 	INTERRUPT_Config();
 
-	//GPIO_Write_Pin(GPIOA, GPIO_PIN_6, GPIO_STATE_ENABLE);
 	while(1)
 	{
 
 		if(current_state == STATE_CLOSED)
 		{
 			Check_If_Full();
+		}
+		else if(current_state == STATE_FULL)
+		{
+			ENABLE_IR_INTERRUPT();
 		}
 
 	}
@@ -100,7 +107,8 @@ static void Clock_Config(void)
 
 }
 
-static void GPIO_Config(void){
+static void GPIO_Config(void)
+{
 
 	// --- Infrared Sensor GPIOs ---
 	//GPIO for IR sensor
@@ -128,13 +136,13 @@ static void GPIO_Config(void){
 	};
 	//GPIO for US ENABLE
 	//PA2 Config
-//	GPIO_Config_Type US_SENSOR_EN_Pin_Config = {
-//			.GPIO_Pin_Number = GPIO_PIN_2,
-//			.GPIO_Mode = GPIO_MODE_OUTPUT,
-//			.GPIO_Output_Type = GPIO_OTYPE_PP,
-//			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
-//			.GPIO_PUPDR = GPIO_PUPDR_NONE,
-//	};
+	//	GPIO_Config_Type US_SENSOR_EN_Pin_Config = {
+	//			.GPIO_Pin_Number = GPIO_PIN_2,
+	//			.GPIO_Mode = GPIO_MODE_OUTPUT,
+	//			.GPIO_Output_Type = GPIO_OTYPE_PP,
+	//			.GPIO_Output_Speed = GPIO_OSPEED_HIGH ,
+	//			.GPIO_PUPDR = GPIO_PUPDR_NONE,
+	//	};
 	//not actually necessary, can just ground it
 
 
@@ -176,7 +184,8 @@ static void GPIO_Config(void){
 	GPIO_Init(GPIOA, &Driver_EN_Pin_Config);
 }
 
-static void UART_Config(void){
+static void UART_Config(void)
+{
 
 	UART1_RX_Handle.Instance = USART1;
 
@@ -190,7 +199,8 @@ static void UART_Config(void){
 	UART_Init(&UART1_RX_Handle);
 }
 
-static void GP_TIMER_Config(void){
+static void GP_TIMER_Config(void)
+{
 
 
 	//RCC->APB1ENR |= RCC_APB1ENR_TIM3EN;
@@ -219,7 +229,8 @@ static void GP_TIMER_Config(void){
 	//GP_TIM_Start_PWM(TIM3, TIM_CHANNEL_1);
 }
 
-static void AD_TIMER_Config(void){
+static void AD_TIMER_Config(void)
+{
 	AD_TIM_Handle_Config_Type TIM1_Handle_Config={0};
 	TIM1_Handle_Config.Instance = TIM1;
 	// 16 MHz / (15999 + 1) = 1000 Hz
@@ -232,16 +243,12 @@ static void AD_TIMER_Config(void){
 	AD_TIM_Init(&TIM1_Handle_Config);
 }
 
-static void INTERRUPT_Config(void){
-	/*
-	 * Non reusable user function. Used to only configure interrupts / disable them.
-	 */
-
+static void INTERRUPT_Config(void)
+{
 	//PA4 GPIO
 	EXTI->PR = (1 << 4);
 	NVIC_EnableIRQ(EXTI4_IRQn);
 	NVIC_SetPriority(EXTI4_IRQn, 0);
-
 
 	//TIM1
 	//PR NEEDED EHRE OR SOMETHING?
@@ -249,98 +256,76 @@ static void INTERRUPT_Config(void){
 	NVIC_SetPriority(TIM1_UP_TIM10_IRQn, 0); // High priority
 	NVIC_EnableIRQ(TIM1_UP_TIM10_IRQn);
 
-
-
 }
 
 void TIM1_UP_TIM10_IRQHandler(void)
 {
 	uint32_t wait_time = 6000;//20sec
-
 	if (TIM1->SR & TIM_SR_UIF)
 	{
-
 		TIM1->SR &= ~TIM_SR_UIF;
-		TIM3->CR1 &= ~TIM_CR1_CEN; //THIS STOPS pwm?
+		TIM3->CR1 &= ~TIM_CR1_CEN;
 		TIM3->CCER &= ~TIM_CCER_CC1E;
 		TIM3->CNT = 0;
 
-		//PWM IS STOPPED
-		//COULD STOP MOTOR VIA EN PIN TOO
-
 		if(current_state == STATE_OPEN)
 		{
-			//LID OPENED VIA IR SENSOR
-			//NOW KEEP OPEN FOR WAIT TIME
 			current_state = STATE_WAITING;
 			AD_TIM_Start_Timer(TIM1, wait_time);
-			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
 		}
 		else if(current_state == STATE_WAITING)
 		{
-			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-			//WAIT TIME IS OVER => CLOSE LID
 			Close_Lid();
-			//current_state = STATE_CLOSED;
-			//GPIO_Toggle_Pin(GPIOA, GPIO_PIN_5);
-			//Stepper_Move(degrees_to_steps(45), CLOSING_DIR);
-			//this will trigger timer IRQ again
 		}
 		else if(current_state == STATE_CLOSED)
 		{
-			//LID IS NOW CLOSED
-			//DONT START TIMER AGAIN JUST REENABLE THE IR SENSOR
-			EXTI->IMR |= (1 << 4);//REENABLE IR INTERRUPT?
+			EXTI->IMR |= (1 << 4);
 		}
-
 	}
 }
 
-void EXTI4_IRQHandler(void) {
-	if (EXTI->PR & (1 << 4)) {
-
-		EXTI->IMR &= ~(1 << 4); //DISABLE IR INTERRUPT?
+void EXTI4_IRQHandler(void)
+{
+	if (EXTI->PR & (1 << 4))
+	{
 		EXTI->PR = (1 << 4);
-
-		if(current_state == STATE_CLOSED)
-		{
-			Open_Lid();
-		}
-		else if(current_state == STATE_FULL)
-		{
-			Close_Lid(); //=> state closed in TIMER IRQ
-		}
-		else if(current_state == STATE_OPEN)
-		{
-			//SHOULDNT HAPPEN BECAUSE IRQ IS DISABLED AFTER OPENING
-			//I HOPE
+		if (!(GPIOA->IDR & (1 << 4))) {
+			EXTI->IMR &= ~(1 << 4);
+			if(current_state == STATE_CLOSED)
+			{
+				Open_Lid();
+			}
+			else if(current_state == STATE_FULL)
+			{
+				Close_Lid();
+			}
 		}
 	}
 }
 
-
-static void Open_Lid(void){
+static void Open_Lid(void)
+{
 	current_state = STATE_OPEN;
-	Stepper_Move(degrees_to_steps(360), OPENING_DIR);
+	Stepper_Move(degrees_to_steps(1800), OPENING_DIR);
 }
 
-static void Close_Lid(void){
+static void Close_Lid(void)
+{
 	current_state = STATE_CLOSED;
-	Stepper_Move(degrees_to_steps(360), CLOSING_DIR);
+	Stepper_Move(degrees_to_steps(1800), CLOSING_DIR);
 }
 
-static void Check_If_Full(void){
-	// Only read if a byte is actually waiting to avoid blocking main forever
+static void Check_If_Full(void)
+{
+
 	if (UART1_RX_Handle.Instance->SR & USART_SR_RXNE)
 	{
 		uint16_t dist = UART_Read_Distance(UART1_RX_Handle.Instance);
-
-		// Check if distance is valid and below threshold
 		if (dist != 0xFFFF && dist <= THRESHHOLD_DISTANCE)
 		{
+			EXTI->IMR &= ~(1 << 4);
 			Open_Lid();
 			current_state = STATE_FULL;
-			//EXTI->IMR &= ~(1 << 4);
 		}
 	}
 }

@@ -8,8 +8,8 @@
 #ifndef STEPPER_H_
 #define STEPPER_H_
 
-#define OPENING_DIR	(0U)
-#define CLOSING_DIR	(1U)
+#define OPENING_DIR	(1U)
+#define CLOSING_DIR	(0U)
 #define MICRO_STEP_COUNT	(1U)	//1/1 BY DEFAULT
 
 #include <stdint.h>
